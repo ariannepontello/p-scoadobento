@@ -1,0 +1,167 @@
+import pygame
+import random
+import sys
+import math
+
+# --- CONFIGURAÇÕES TÉCNICAS ---
+WIDTH, HEIGHT = 400, 700
+FPS = 60
+
+# Paleta Moderna e Vibrante
+CLR_BG = (45, 25, 80)        # Roxo Profundo
+CLR_SOPORTE = (60, 35, 100)  # Roxo Médio
+CLR_PINK = (255, 80, 150)    # Rosa Choque
+CLR_CYAN = (0, 240, 255)     # Ciano Mágico
+CLR_YELLOW = (255, 230, 0)   # Amarelo Ovo
+CLR_WHITE = (250, 250, 250)
+
+class Game:
+    def __init__(self):
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        pygame.display.set_caption("Os Fragmentos do Ovo Mágico")
+        self.clock = pygame.time.Clock()
+        self.font_main = pygame.font.SysFont("Verdana", 28, bold=True)
+        self.font_small = pygame.font.SysFont("Verdana", 18, bold=True)
+        self.state = "START"
+        self.particles = []
+        self.init_fases()
+
+    def init_fases(self):
+        # Fase 1: Quebra-Cabeça (Grid 3x2 - 6 Peças Grandes)
+        self.p1_pieces = []
+        pw, ph = 100, 100
+        start_x, start_y = (WIDTH - pw*2)//2, 150
+        
+        # Posições corretas (Target)
+        positions = [(x, y) for y in range(3) for x in range(2)]
+        for i, pos in enumerate(positions):
+            target_rect = pygame.Rect(start_x + pos[0]*pw, start_y + pos[1]*ph, pw, ph)
+            # Posição inicial bagunçada na base da tela
+            curr_x = random.randint(50, WIDTH-100)
+            curr_y = random.randint(480, 600)
+            color = random.choice([CLR_PINK, CLR_CYAN, CLR_YELLOW])
+            self.p1_pieces.append({
+                'id': i, 'target': target_rect, 
+                'rect': pygame.Rect(curr_x, curr_y, pw, ph),
+                'locked': False, 'color': color, 'drag': False
+            })
+
+        # Fase 2: Reflexo
+        self.p2_eggs = []
+        self.p2_score = 0
+        self.p2_timer = 0
+
+        # Fase 3: Trajetória
+        self.p3_path = []
+        self.p3_start = (50, 600)
+        self.p3_end = pygame.Rect(WIDTH-80, 100, 60, 60)
+        self.p3_obstacles = [pygame.Rect(100, 300, 200, 20), pygame.Rect(50, 450, 150, 20)]
+        self.p3_drawing = False
+        self.p3_failed = False
+
+        # Final
+        self.final_step = 0
+        self.final_timer = 0
+
+    def draw_text(self, text, y, color=CLR_WHITE, font=None):
+        if not font: font = self.font_main
+        surf = font.render(text, True, color)
+        rect = surf.get_rect(center=(WIDTH//2, y))
+        self.screen.blit(surf, rect)
+
+    def add_particles(self, x, y, color):
+        for _ in range(10):
+            self.particles.append([[x, y], [random.uniform(-3, 3), random.uniform(-3, 3)], random.randint(5, 15), color])
+
+    def update_particles(self):
+        for p in self.particles[:]:
+            p[0][0] += p[1][0]
+            p[0][1] += p[1][1]
+            p[2] -= 0.4
+            if p[2] <= 0: self.particles.remove(p)
+            else: pygame.draw.circle(self.screen, p[3], (int(p[0][0]), int(p[0][1])), int(p[2]))
+
+    def run(self):
+        while True:
+            mx, my = pygame.mouse.get_pos()
+            events = pygame.event.get()
+            for event in events:
+                if event.type == pygame.QUIT: pygame.quit(); sys.exit()
+
+            self.screen.fill(CLR_BG)
+            self.update_particles()
+
+            if self.state == "START":
+                self.draw_text("Os Fragmentos do", 250, CLR_CYAN)
+                self.draw_text("OVO MÁGICO", 300, CL_YELLOW := CLR_YELLOW)
+                btn = pygame.Rect(100, 450, 200, 60)
+                pygame.draw.rect(self.screen, CLR_PINK, btn, border_radius=15)
+                self.draw_text("COMEÇAR", 480, CLR_WHITE, self.font_small)
+                if event.type == pygame.MOUSEBUTTONDOWN and btn.collidepoint(mx, my):
+                    self.state = "F1"
+
+            elif self.state == "F1":
+                self.draw_text("Monte o Ovo!", 60, CLR_WHITE, self.font_small)
+                # Slots
+                for p in self.p1_pieces:
+                    pygame.draw.rect(self.screen, CLR_SOPORTE, p['target'], 2, border_radius=5)
+                
+                # Peças
+                for p in self.p1_pieces:
+                    pygame.draw.rect(self.screen, p['color'], p['rect'], border_radius=8)
+                    if p['drag']:
+                        p['rect'].center = (mx, my)
+                
+                for event in events:
+                    if event.type == pygame.MOUSEBUTTONDOWN:
+                        for p in reversed(self.p1_pieces):
+                            if p['rect'].collidepoint(mx, my) and not p['locked']:
+                                p['drag'] = True; break
+                    if event.type == pygame.MOUSEBUTTONUP:
+                        for p in self.p1_pieces:
+                            if p['drag']:
+                                p['drag'] = False
+                                # Snap logic
+                                if math.dist(p['rect'].topleft, p['target'].topleft) < 40:
+                                    p['rect'].topleft = p['target'].topleft
+                                    p['locked'] = True
+                                    self.add_particles(p['rect'].centerx, p['rect'].centery, CLR_CYAN)
+                
+                if all(p['locked'] for p in self.p1_pieces):
+                    self.state = "F2"
+
+            elif self.state == "F2":
+                self.draw_text("Toque nos Ovos!", 60, CLR_WHITE, self.font_small)
+                self.p2_timer += 1
+                if self.p2_timer % 40 == 0:
+                    type_egg = "GOOD" if random.random() > 0.3 else "BAD"
+                    self.p2_eggs.append({'rect': pygame.Rect(random.randint(50, 320), -50, 60, 75), 'type': type_egg})
+                
+                for egg in self.p2_eggs[:]:
+                    egg['rect'].y += 4
+                    color = CLR_YELLOW if egg['type'] == "GOOD" else (100, 100, 100)
+                    pygame.draw.ellipse(self.screen, color, egg['rect'])
+                    if event.type == pygame.MOUSEBUTTONDOWN and egg['rect'].collidepoint(mx, my):
+                        if egg['type'] == "GOOD":
+                            self.p2_score += 1
+                            self.add_particles(mx, my, CLR_YELLOW)
+                            self.p2_eggs.remove(egg)
+                        else: self.p2_eggs.remove(egg)
+                    if egg['rect'].y > HEIGHT: self.p2_eggs.remove(egg)
+
+                if self.p2_score >= 8: self.state = "F3"
+
+            elif self.state == "F3":
+                self.draw_text("Leve o Coelho!", 60, CLR_WHITE, self.font_small)
+                pygame.draw.rect(self.screen, CLR_PINK, self.p3_end, border_radius=30)
+                for obs in self.p3_obstacles: pygame.draw.rect(self.screen, CLR_SOPORTE, obs, border_radius=5)
+                
+                if event.type == pygame.MOUSEBUTTONDOWN and math.dist((mx, my), self.p3_start) < 40:
+                    self.p3_drawing = True; self.p3_path = [self.p3_start]
+                if event.type == pygame.MOUSEBUTTONUP: self.p3_drawing = False
+                
+                if self.p3_drawing:
+                    self.p3_path.append((mx, my))
+                    for obs in self.p3_obstacles:
+                        if obs.collidepoint(mx, my): self.p3_path = []; self.p3
